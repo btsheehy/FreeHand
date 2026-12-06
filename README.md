@@ -273,18 +273,16 @@ Gemini and Gemini CLI are trademarks of their owners and are named here only to 
 
 MIT. See [LICENSE](LICENSE).
 
-### Context archive and recall
+### Recall earlier context
 
-Each session appends context changes to `context_archive.jsonl` in its session directory (owner-only on creation).
-Unlike `transcript.json`, earlier context remains after edits and compaction. This is sensitive session data, including
-messages and tool results as presented to the model; protect and delete it along with the session. Existing sessions
-start archiving their surviving context when resumed; history already removed cannot be reconstructed by this feature.
-A forked session copies the parent's archive, including content beyond a rewind point. Large raw tool output that was
-never presented to the model remains in the existing output logs rather than the archive.
-
-Use `freehand context-search --session /path/to/session --question 'what was decided?'` to ask a separate, tool-free
-`subq/subq-savant-1.4` retrieval agent to examine all archive chunks and cite character ranges. It uses the session's
-provider and credentials; `--model` and `--api-base` override the model and endpoint. The model must be available on
-that provider. Every chunk is sent to that provider, may contain secrets and can incur substantial cost; citations and
-answers should be checked against the archive. The built-in `context-recall` skill explains the workflow. Custom system
-prompts must mention the command themselves if they should make the agent aware of it.
+`freehand context-search --session /path/to/session --question 'what was decided?'` reads the existing call trace,
+including recorded context later pruned, and asks a separate, tool-free `subq/subq-savant-1.4` retrieval agent to
+answer with source references. By default it sends all distinct recorded trace items, request frames, responses, edits,
+and notes; use `--grep TEXT` for a case-insensitive literal filter when a narrow search is enough. It batches only when
+needed (default 4 million characters, adjustable with `--max-chars`); multiple batches return separate findings, not a
+combined answer. Character count is not a token count: a provider with a smaller effective limit may require a lower
+value. The session's provider and credentials are used; `--model` and `--api-base` override the model and endpoint.
+The model must be available there. Trace content is sent to that provider and may include sensitive data and incur
+substantial cost. Treat answers as leads and verify citations in `freehand trace ID --request N` or the trace files.
+The trace is not a full journal: unsent messages and full oversized tool outputs can be in the session journal or output
+logs, and session forks have their own trace. Old sessions without a trace cannot be searched by this command.

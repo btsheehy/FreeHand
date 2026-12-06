@@ -704,7 +704,7 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     src = info(d)
     new = create(Path(src.get("cwd") or Path.cwd()), interactive=bool(src.get("interactive", True)),
                  project=project_path(src) is not None)
-    for name in ("config.json", "prompt.md", "snapshots.json", "context_archive.jsonl"):
+    for name in ("config.json", "prompt.md", "snapshots.json"):
         if (d / name).exists():
             shutil.copy2(d / name, new / name)
     for name in ("images", "snapshots.git"):
@@ -1019,7 +1019,7 @@ def front_matter(text: str) -> dict[str, str]:
 
 def skill_dirs(cwd: Path, project: bool = True) -> list[Path]:
     """Where skills are looked for: the person's own, then (in a folder they trust) the repository's and cwd's."""
-    dirs = [Path(__file__).resolve().parent / "skills", auth.home() / "skills"]
+    dirs = [auth.home() / "skills"]
     if project:
         cwd = cwd.resolve()
         for base in dict.fromkeys([git_root(cwd) or cwd, cwd]):

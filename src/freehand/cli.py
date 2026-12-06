@@ -794,11 +794,12 @@ def cmd_trace(args: argparse.Namespace) -> int:
 def cmd_context_search(args: argparse.Namespace) -> int:
     from freehand import recall
     try:
-        findings = recall.search(Path(args.session).expanduser().resolve(), args.question, args.model, args.api_base)
+        findings = recall.search(Path(args.session).expanduser().resolve(), args.question, args.model, args.api_base,
+                                 grep=args.grep, max_chars=args.max_chars)
     except (OSError, ValueError, runtime.ModelError, auth.NeedLogin) as exc:
         print(f"Context search failed: {exc}", file=sys.stderr)
         return 1
-    print("\n\n".join(findings) if findings else "The archive is empty.")
+    print("\n\n".join(findings) if findings else "No matching trace records.")
     return 0
 
 
@@ -1243,6 +1244,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--question", required=True, help="what to recover")
     p.add_argument("--model", default="subq/subq-savant-1.4", help="retrieval model ID")
     p.add_argument("--api-base", help="override the session's provider base URL")
+    p.add_argument("--grep", help="send only trace records containing this literal text (case-insensitive)")
+    p.add_argument("--max-chars", type=int, default=4000000, help="maximum trace characters per model call")
     p.set_defaults(func=cmd_context_search)
     sub.add_parser("skills", help="list the skills a session here is told about").set_defaults(func=cmd_skills)
     p = sub.add_parser("mcp", help="MCP servers: list, add, remove; `tools` and `call` reach one from a command")
