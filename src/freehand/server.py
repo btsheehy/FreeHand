@@ -1169,6 +1169,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not (isinstance(paths, list) and paths and all(isinstance(p, str) for p in paths)):
                     raise ApiError(400, "Choose the files to put back.")
                 return c.revert_files(paths)
+            if action == "put-back":
+                hub.workbench.idle_folder(Path(c.agent.cfg.get("workdir") or c.cwd))
+                return {**c.put_back(), "state": c.state()}
             if action == "undo":
                 hub.workbench.idle_folder(Path(c.agent.cfg.get("workdir") or c.cwd))
                 return {**c.undo(), "state": c.state()}
@@ -1183,7 +1186,7 @@ class Handler(BaseHTTPRequestHandler):
                                        "or stop that conversation first.", code="folder_busy") from None
                 n = int(data.get("n", -1))
                 asked = [e for e in history(c.dir) if e["type"] == "user" and e.get("n") == n]
-                done = c.rewind(n, str(data.get("what")))
+                done = c.rewind(n, str(data.get("what")), force=data.get("force") is True)
                 # the message's images, for the input (or to send again): they stay in the session's folder
                 pictures = asked[0].get("pictures", []) if asked and done["conversation"] else []
                 return {**done, "pictures": pictures, "state": c.state(), "history": history(c.dir)}
