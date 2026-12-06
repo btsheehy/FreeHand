@@ -808,10 +808,10 @@ function addTool(name, args) {
     run.open = true;
   }
   const summary = el("summary");
-  const description = name === "bash" ? toolDescription(args) : "";
+  const description = (name === "bash" || name === "bun") ? toolDescription(args) : "";
   const cmd = el("span", description ? "cmd description" : "cmd");
   if (description) cmd.textContent = description;
-  else if (name === "bash") cmd.append(icon("prompt"), String(args.command ?? ""));
+  else if (name === "bash" || name === "bun") cmd.append(icon("prompt"), String(args.command ?? args.code ?? ""));
   else cmd.textContent = `${name} ${JSON.stringify(args)}`;
   const status = el("span", "status", "running");
   summary.append(cmd, status);
@@ -820,9 +820,9 @@ function addTool(name, args) {
     box.dataset.description = description;
     summary.title = description;
     // Keep the executed source separate from its human-facing title, never replace or abbreviate it.
-    const source = el("pre", "raw-command", String(args.command ?? ""));
+    const source = el("pre", "raw-command", String(args.command ?? args.code ?? ""));
     source.tabIndex = 0;
-    source.setAttribute("aria-label", "Bash command");
+    source.setAttribute("aria-label", name === "bun" ? "Bun script" : "Bash command");
     box.append(source);
   }
   const output = el("pre", "tool-output");
@@ -830,7 +830,7 @@ function addTool(name, args) {
   output.setAttribute("aria-label", "Command output");
   box.append(output);
   box.open = !description;
-  return { box, output, status, args, command: String(args.command ?? name), started: Date.now(), live: "" };
+  return { box, output, status, args, command: String(args.command ?? args.code ?? name), started: Date.now(), live: "" };
 }
 
 function endTool(tool, data) {
@@ -5599,7 +5599,7 @@ async function openSettings(tab = null, adding = null) {
         mark.alt = "";
         const words = el("div");
         words.append(el("b", "", `Freehand ${data.version}`),
-                     el("span", "", "One loop, one bash tool, and a transcript the model edits itself."));
+                     el("span", "", "One loop, Bun and bash tools, and a transcript the model edits itself."));
         hero.append(mark, words);
         pane.append(hero, el("h3", "", "Where things are"));
         for (const [label, path] of [["Settings", data.paths.config], ["Conversations", data.paths.sessions]]) {

@@ -600,7 +600,7 @@ class Renderer:
         """What the model is doing right now, for the activity line: the reasoning step under way by its title,
         else writing, running a command, or thinking. A call tried again counts down to its next attempt and says
         why; a call nothing has come back for yet says it waits for the server (no model thinks without a byte)."""
-        if self.tool and self.tool[0] == "bash":
+        if self.tool and self.tool[0] in ("bash", "bun"):
             return "Running"
         if self.retrying:
             left = math.ceil(self.retry_until - time.time())
@@ -940,8 +940,8 @@ class Renderer:
     def header_parts(self, name: str, args: dict[str, Any], room: int) -> list[tuple[str, str]]:
         """A tool call as (style, text) pieces that fit in *room* cells: $ and the command (its first line, cut
         where the room ends), or the tool's name and arguments."""
-        if name == "bash":
-            lines = str(args.get("command", "")).strip().splitlines() or [""]
+        if name in ("bash", "bun"):
+            lines = str(args.get("command" if name == "bash" else "code", "")).strip().splitlines() or [""]
             notes = []
             if len(lines) > 1:
                 notes.append(("dim", f" +{len(lines) - 1} line{'s' * (len(lines) > 2)}"))
@@ -973,7 +973,7 @@ class Renderer:
     def tool_start(self, name: str, args: dict[str, Any]) -> None:
         self.close_line()
         self.tool, self.phase, self.phase_t0 = (name, args), "tool", time.time()
-        if self.live and name == "bash":
+        if self.live and name in ("bash", "bun"):
             g = self.group
             if g is None:
                 self.gap("tool")
@@ -982,21 +982,21 @@ class Renderer:
                 if self.live_blocks:
                     self.c.print(g.block, no_wrap=True, crop=False)
                     g.printed = True
-            g.calls.append({"command": str(args.get("command", "")), "args": args, "result": None})
+            g.calls.append({"command": str(args.get("command") or args.get("code") or ""), "args": args, "result": None})
             g.block.changed()
             return
         if self.live:
             return
         self.gap("tool")
         self.c.print(Deferred(lambda: self.header(name, args)))
-        if name == "bash":
+        if name in ("bash", "bun"):
             self.spinner.start("running")
 
     def tool_end(self, name: str, args: dict[str, Any], result: str) -> None:
         self.spinner.stop()
         self.tool, self.phase, self.phase_t0 = None, "thinking", time.time()
         self.tool_file, self.heard = None, True
-        if name == "bash" and self.live and self.group:
+        if name in ("bash", "bun") and self.live and self.group:
             g = self.group
             running = [c for c in g.calls if c["result"] is None]
             if running:
@@ -1005,7 +1005,7 @@ class Renderer:
             self.last_output = (Deferred(lambda: self.header(name, args, Text(status, style="dim" if ok else "err"))),
                                 result)
             g.block.changed()
-        elif name == "bash":
+        elif name in ("bash", "bun"):
             body, ok, status = bash_parts(result)
             head = Deferred(lambda: self.header(name, args, Text(status, style="dim" if ok else "err")))
             if self.live:
@@ -1183,17 +1183,17 @@ class Renderer:
             self.interrupted()
         elif k == "turn_end" and entry.get("status") not in (None, "replied", "done"):
             self.close_turn(Text(f"{entry['status']}: {entry.get('summary') or ''}".rstrip(": "), style="err"))
-        elif k == "bash" and entry.get("stopped") and not entry.get("result") and "_truncated" not in entry["args"]:
-            self.tool_start("bash", entry["args"])          # stopped with Esc: "Ran … · stopped", as it read live
-            self.tool_end("bash", entry["args"], STOPPED)
-        elif k == "bash" and entry.get("result") and "_truncated" not in entry["args"]:
+        elif k in ("bash", "bun") and entry.get("stopped") and not entry.get("result") and "_truncated" not in entry["args"]:
+            self.tool_start(k, entry["args"])          # stopped with Esc: "Ran … · stopped", as it read live
+            self.tool_end(k, entry["args"], STOPPED)
+        elif k in ("bash", "bun") and entry.get("result") and "_truncated" not in entry["args"]:
             # as it looked live: the call, its status, and the head and tail of the output
             r = entry["result"]
             tail = (f"[killed after {r.get('duration_s')}s timeout]" if r.get("killed")
                     else f"[exit {r.get('exit_code')}, {float(r.get('duration_s') or 0):.1f}s]")
-            self.tool_start("bash", entry["args"])
-            self.tool_end("bash", entry["args"], export.bash_output(entry).rstrip("\n") + "\n" + tail)
-        elif k in ("bash", "apply_patch", "view_image"):
+            self.tool_start(k, entry["args"])
+            self.tool_end(k, entry["args"], export.bash_output(entry).rstrip("\n") + "\n" + tail)
+        elif k in ("bash", "bun", "apply_patch", "view_image"):
             r = entry.get("result") or {}
             ok = (r.get("exit_code") == 0 and not r.get("killed")) if k == "bash" else r.get("ok", True) is not False
             self.gap("tool")
@@ -1396,9 +1396,9 @@ class Interactive:
         out += shimmer(doing if doing.endswith("…") else doing + "…", now, p, r.theme)
         out.append(("class:dim", tail))
         tool, started = r.tool, r.phase_t0
-        if tool and tool[0] == "bash":
+        if tool and tool[0] in ("bash", "bun"):
             clock = " · " + tui.duration(now - started)
-            first = (str(tool[1].get("command", "")).strip().splitlines() or [""])[0]
+            first = (str(tool[1].get("command") or tool[1].get("code") or "").strip().splitlines() or [""])[0]
             out += [("class:rule", "\n" + PIPE + "  "), ("class:shell", "$ "),
                     ("", tui.fit(first, max(width - 8 - len(clock), 12))), ("class:dim", clock)]
             # the tail of what it has written so far (ctrl+o shows all of it, above)

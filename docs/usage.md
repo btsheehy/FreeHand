@@ -152,7 +152,7 @@ the `/` menu. It sends a message as you would type it; Freehand's own commands k
 
 ## MCP servers
 
-Freehand gives the model one tool, bash, and MCP does not change that: a server is reached with a command.
+Freehand gives the model Bun and bash execution tools. MCP servers are reached with commands, not added as model tools.
 
 ```bash
 freehand mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes   # a server started as a process
@@ -377,3 +377,7 @@ starts (a token threshold), and choose how much recent context to keep. Save for
 new defaults. A running turn finishes before the setting changes. Turning it off restores model-managed behavior
 for future requests; existing summaries remain. See [configuration](config.md#optional-context-compaction) for
 JSON settings, per-model overrides, archives, token estimates and the information that summaries may lose.
+
+### Bun execution
+
+The model can call `bun` with JavaScript or TypeScript source and an optional timeout, or use `bash` when it is better suited. Bun must be installed and available on `PATH`; if it is missing, the tool reports an error and bash remains available. Both tools use the configured working directory, command timeout and environment policy, run the existing pre/post bash hooks, and execute with Freehand's user permissions. Neither tool is sandboxed by Freehand. The default prompt prefers Bun and encourages combining multi-step work into scripts. Existing sessions retain their saved prompts.

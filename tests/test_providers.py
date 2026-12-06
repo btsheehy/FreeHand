@@ -37,7 +37,7 @@ def test_anthropic_loop_sends_the_documented_request_and_keeps_thinking_verbatim
     assert "To view an image, add it as an image block to " in body["system"]
     assert body["thinking"] == {"type": "adaptive"} and "fallbacks" not in body and "tool_choice" not in body
     assert body["output_config"] == {"effort": "high"} and body["cache_control"] == {"type": "ephemeral"}
-    assert [t["name"] for t in body["tools"]] == ["bash"]
+    assert [t["name"] for t in body["tools"]] == ["bash", "bun"]
     bash = body["tools"][0]
     assert bash["name"] == "bash" and bash["eager_input_streaming"] is True and "command" in bash["input_schema"]["properties"]
 

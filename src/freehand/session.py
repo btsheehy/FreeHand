@@ -872,8 +872,9 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
             out += ["## Model", "", str(ev["text"]), ""]
         elif kind == "tool_call":
             args = export._args(str(ev.get("args") or ""), known)
-            if ev.get("tool") == "bash":
-                out += [f"{fence}console", f"$ {args.get('command', '')}"]
+            if ev.get("tool") in ("bash", "bun"):
+                command = args.get("command", "") if ev.get("tool") == "bash" else "bun --eval " + str(args.get("code", ""))
+                out += [f"{fence}console", f"$ {command}"]
                 open_console = True
             elif ev.get("tool") == "apply_patch":
                 out += [f"{fence}diff", str(args.get("patch", "")).strip(), fence, ""]
@@ -881,7 +882,7 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
                 out += [f"**Finished:** {args.get('summary', '')}", ""]
             else:
                 out += [f"`{ev.get('tool')}` {json.dumps(args)}", ""]
-        elif kind == "tool_result" and ev.get("tool") == "bash":
+        elif kind == "tool_result" and ev.get("tool") in ("bash", "bun"):
             if not open_console:
                 out += [f"{fence}console"]
             text = ""

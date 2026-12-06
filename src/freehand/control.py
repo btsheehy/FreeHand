@@ -52,10 +52,11 @@ def doing(event: dict[str, Any], was: dict[str, Any] | None) -> dict[str, Any] |
         args = event.get("args") if isinstance(event.get("args"), dict) else {}
         description = args.get("description")
         description = " ".join(description.split())[:120] if isinstance(description, str) else ""
-        line = description or next((ln.strip() for ln in str(args.get("command") or "").splitlines() if ln.strip()), "")
+        source = str(args.get("command") or args.get("code") or "")
+        line = description or next((ln.strip() for ln in source.splitlines() if ln.strip()), "")
         if description:
             label = {"label": description}
-        return ({"kind": "command", "text": line[:160], **label} if event.get("name") == "bash"
+        return ({"kind": "command", "text": line[:160], **label} if event.get("name") in ("bash", "bun")
                 else {"kind": "tool", "text": str(event.get("name") or ""), **label})
     if kind == "retry":
         return {"kind": "retrying", **label}
@@ -132,12 +133,12 @@ def history(d: Path) -> list[dict[str, Any]]:
             out.append({"type": "turn_end", "status": e["status"], "summary": e["summary"], "at": e.get("ts")})
         elif k == "changes":
             out.append({"type": "changes", "files": e["files"], "commit": e.get("commit"), "to": e.get("to")})
-        elif k in ("bash", "apply_patch", "view_image"):
+        elif k in ("bash", "bun", "apply_patch", "view_image"):
             r = e.get("result") or {}
             args = e["args"] if "_truncated" not in e["args"] else {"command": e["args"]["_truncated"]}
             entry = {"type": "tool", "name": k, "args": args, "done": bool(r), "ok": True, "status": "",
                      "at": r.get("ts")}
-            if k == "bash" and r:
+            if k in ("bash", "bun") and r:
                 took = f"{float(r.get('duration_s') or 0):.1f}s"
                 ok = r.get("exit_code") == 0 and not r.get("killed")
                 entry.update(output=clip(export.bash_output(e).rstrip("\n")), ok=ok,
@@ -437,13 +438,13 @@ class Controller:
         elif kind == "tool_start":
             self._turn_tools += 1
             self.emit({"type": "tool_start", "name": data["name"], "args": data["args"]})
-            if data["name"] == "bash":
+            if data["name"] in ("bash", "bun"):
                 self.follow_output()
         elif kind == "tool_end":
             if self.tail:
                 self.tail.set()
             output, ok, status = str(data["result"]), True, ""
-            if data["name"] == "bash":
+            if data["name"] in ("bash", "bun"):
                 output, ok, status = ui.bash_parts(output)
             self.emit({"type": "tool_end", "name": data["name"], "output": clip(output), "ok": ok, "status": status})
         elif kind == "compaction_start":

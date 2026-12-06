@@ -302,9 +302,9 @@ def export_html(d: Path) -> str:
                        f'{html.escape(e["text"])}</pre></div>')
         elif k == "assistant":
             out.append(f'<div class="entry reply">{_md(e["text"])}</div>')
-        elif k == "bash":
+        elif k in ("bash", "bun"):
             r = e.get("result") or {}
-            command = str(e["args"].get("command") or e["args"].get("_truncated") or "")    # _truncated: unreadable
+            command = str(e["args"].get("command") or e["args"].get("code") or e["args"].get("_truncated") or "")    # _truncated: unreadable
             ok = r.get("exit_code") == 0 and not r.get("killed")
             side = ("killed (timeout)" if r.get("killed") else f"exit {r.get('exit_code')}") + (
                 f" · {r.get('duration_s')}s" if r.get("duration_s") is not None else "") if r else "interrupted"
@@ -314,7 +314,7 @@ def export_html(d: Path) -> str:
                 lines = lines[:half] + [f"… {len(lines) - MAX_OUTPUT_LINES} lines …"] + lines[-half:]
             body = (f'<pre class="out"><code>$ {html.escape(command)}</code></pre>'
                     + (f'<pre class="out">{html.escape(chr(10).join(lines))}</pre>' if lines else ""))
-            out.append('<div class="entry">' + _tool("" if ok else "bad", "Bash", command.splitlines()[0] if command else "",
+            out.append('<div class="entry">' + _tool("" if ok else "bad", "Bun" if k == "bun" else "Bash", command.splitlines()[0] if command else "",
                                                      side, body) + "</div>")
         elif k == "apply_patch":
             r = e.get("result") or {}

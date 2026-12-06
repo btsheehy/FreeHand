@@ -37,6 +37,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -272,10 +273,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 def tool_specs(user: str = "root") -> list[dict[str, Any]]:
-    """The one tool, bash. Its description names the account commands run as (root in most task containers)."""
+    """The execution tools and their model-facing descriptions."""
     specs = _tool_specs(user)
-    params = specs[0]["parameters"]
-    params["properties"]["description"] = {
+    description = {
         "type": "string",
         "description": (
             "Required: a clear, concise description of what this command does, in active voice and in the "
@@ -292,7 +292,10 @@ def tool_specs(user: str = "root") -> list[dict[str, Any]]:
             "curl -s url | jq '.data[]' → 'Fetch JSON from URL and extract data array elements'."
         ),
     }
-    params["required"].append("description")
+    for spec in specs:
+        params = spec["parameters"]
+        params["properties"]["description"] = dict(description)
+        params["required"].append("description")
     return specs
 
 
@@ -313,6 +316,25 @@ def _tool_specs(user: str) -> list[dict[str, Any]]:
                 "timeout_s": {"type": "integer", "description": "seconds before the command is killed"},
             },
             "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "type": "function",
+        "name": "bun",
+        "description": (
+            f"Run JavaScript or TypeScript with Bun as {user} in the configured workdir. "
+            "Use `code` for the script; stdout, stderr and exit status are returned. "
+            "The process group is killed after timeout_s seconds (default from config.json). "
+            "Bun must be installed; this runs with the same permissions as FreeHand, not in a sandbox."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "code": {"type": "string", "description": "JavaScript or TypeScript source to execute"},
+                "timeout_s": {"type": "integer", "description": "seconds before the command is killed"},
+            },
+            "required": ["code"],
             "additionalProperties": False,
         },
     },
@@ -364,7 +386,7 @@ def image_part(data: bytes) -> dict[str, Any] | None:
             "detail": "auto"}
 
 
-REQUIRED_ARGS = {"bash": ("command",)}
+REQUIRED_ARGS = {"bash": ("command",), "bun": ("code",)}
 NO_RESULT = "[harness] this tool call has no result: the agent process stopped before it returned"
 # The APIs' answers to a tool call without a result (Messages, Responses, Chat Completions).
 UNPAIRED = re.compile(r"`tool_use` ids were found without `tool_result` blocks|No tool output found for function call|"
@@ -379,9 +401,9 @@ def invalid_arguments(name: str | None, args: Any) -> str | None:
     missing = [k for k in REQUIRED_ARGS.get(str(name), ()) if not isinstance(args.get(k), str)]
     if missing:
         return f"{name}: missing or invalid argument(s) {', '.join(missing)}; nothing was run. Received: {json.dumps(args)[:500]}"
-    t = args.get("timeout_s") if name == "bash" else None
+    t = args.get("timeout_s") if name in ("bash", "bun") else None
     if t is not None and not (isinstance(t, (int, float)) or (isinstance(t, str) and t.strip().isdigit())):
-        return "bash: timeout_s must be a number of seconds; nothing was run"
+        return f"{name}: timeout_s must be a number of seconds; nothing was run"
     return None
 
 
@@ -1490,18 +1512,25 @@ class Agent:
         return self.out_dir / f"t{self.meta['turn']:03d}_c{k}.txt"
 
     def tool_bash(self, args: dict[str, Any], k: int) -> str:
+        return self.tool_process("bash", args, k)
+
+    def tool_bun(self, args: dict[str, Any], k: int) -> str:
+        return self.tool_process("bun", args, k)
+
+    def tool_process(self, name: str, args: dict[str, Any], k: int) -> str:
         gate = self.tools_gate
         while gate is not None and not gate.wait(0.2):   # no command before the snapshot it could be undone to
             self._check_cancel()
-        cmd = str(args.get("command") or "")
+        code = str(args.get("code") or "")
+        cmd = str(args.get("command") or "") if name == "bash" else "bun --eval " + shlex.quote(code)
         raw_timeout = args.get("timeout_s") if args.get("timeout_s") is not None else (
             self.cfg.get("bash_timeout_s") or 120)
         try:
             timeout = int(float(raw_timeout))
         except (TypeError, ValueError):
-            return f"bash: timeout_s must be a number of seconds, got {json.dumps(raw_timeout)[:200]}; the command was not run"
+            return f"{name}: timeout_s must be a number of seconds, got {json.dumps(raw_timeout)[:200]}; the command was not run"
         if timeout < 1 or timeout > 86400:
-            return f"bash: timeout_s must be between 1 and 86400 seconds, got {timeout}; the command was not run"
+            return f"{name}: timeout_s must be between 1 and 86400 seconds, got {timeout}; the command was not run"
         cwd = self.cfg.get("workdir") or "/app"
         Path(cwd).mkdir(parents=True, exist_ok=True)
         outfile = self.out_path(k)
@@ -1510,15 +1539,23 @@ class Agent:
         if self.pre_bash_hook:
             blocked = self.pre_bash_hook(cmd)
             if blocked:
-                return f"bash: blocked by hook: {blocked}"
+                return f"{name}: blocked by hook: {blocked}"
         t1 = now()
         shell = shutil.which("bash") or shutil.which("sh") or "bash"
-        with open(outfile, "wb") as f:
-            f.write(f"$ {cmd}\n".encode())
+        bun = shutil.which("bun") if name == "bun" else None
+        if name == "bun" and not bun:
+            return "bun: executable not found on PATH; install Bun or use bash"
+        header = f"$ {cmd}\n" if name == "bash" else "$ bun --eval\n"
+        with open(outfile, "wb") as f, tempfile.TemporaryFile() as source:
+            f.write(header.encode())
             f.flush()
-            argv = [shell, "-lc", cmd]
+            if name == "bun":
+                source.write(code.encode("utf-8"))
+                source.seek(0)
+            argv = [shell, "-lc", cmd] if name == "bash" else [bun, "run", "-"]
             p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                                 stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+                                 stdin=subprocess.DEVNULL if name == "bash" else source,
+                                 start_new_session=True, env=env)
             with self._cancel_lock:
                 self._proc = p
                 cancelled = self._cancel.is_set()
@@ -1563,10 +1600,11 @@ class Agent:
                 f.seek(size - 2_000_000)
                 raw += f.read()
         text = raw.decode("utf-8", errors="replace")
-        prefix = f"$ {cmd}\n"
+        prefix = header
         text = text[len(prefix):] if text.startswith(prefix) else text
-        self.meta["bash_calls"] += 1
-        self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=len(text), output=str(outfile))
+        if name == "bash":
+            self.meta["bash_calls"] += 1
+        self.journal("tool_result", tool=name, exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=len(text), output=str(outfile))
         shown = truncate_middle(text, int(self.cfg.get("tool_output_max_chars") or 40000), str(outfile))
         tail = f"[killed after {timeout}s timeout]" if killed else f"[exit {rc}, {dur:.1f}s]"
         return (shown.rstrip("\n") + "\n" if shown.strip() else "") + tail
@@ -1828,11 +1866,13 @@ class Agent:
                 self.journal("tool_call", tool=name, args=json.dumps(args, ensure_ascii=False))   # whole: replay and traces need it
                 # output: where a bash command's output is being written, for a display to show it as it comes
                 self.observe("tool_start", name=name, args=args,
-                             output=str(self.out_path(k)) if name == "bash" and result is None else None)
+                             output=str(self.out_path(k)) if name in ("bash", "bun") and result is None else None)
                 if result is None:
                     try:
                         if name == "bash":
                             result = self.tool_bash(args, k)
+                        elif name == "bun":
+                            result = self.tool_bun(args, k)
                         else:
                             result = f"unknown tool {name}"
                     except Cancelled:
