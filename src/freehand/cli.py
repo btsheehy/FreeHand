@@ -791,6 +791,17 @@ def cmd_trace(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_context_search(args: argparse.Namespace) -> int:
+    from freehand import recall
+    try:
+        findings = recall.search(Path(args.session).expanduser().resolve(), args.question, args.model, args.api_base)
+    except (OSError, ValueError, runtime.ModelError, auth.NeedLogin) as exc:
+        print(f"Context search failed: {exc}", file=sys.stderr)
+        return 1
+    print("\n\n".join(findings) if findings else "The archive is empty.")
+    return 0
+
+
 def cmd_skills(args: argparse.Namespace) -> int:
     """The skills a session started here would be told about, and where they are looked for."""
     from freehand import session
@@ -1227,6 +1238,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--verify", action="store_true", help="rebuild every request and check it against its hash")
     p.add_argument("-o", "--output", help="--request: write to this file instead of stdout")
     p.set_defaults(func=cmd_trace)
+    p = sub.add_parser("context-search", help="search a session archive with a tool-free retrieval model")
+    p.add_argument("--session", required=True, help="path to the session directory")
+    p.add_argument("--question", required=True, help="what to recover")
+    p.add_argument("--model", default="subq/subq-savant-1.4", help="retrieval model ID")
+    p.add_argument("--api-base", help="override the session's provider base URL")
+    p.set_defaults(func=cmd_context_search)
     sub.add_parser("skills", help="list the skills a session here is told about").set_defaults(func=cmd_skills)
     p = sub.add_parser("mcp", help="MCP servers: list, add, remove; `tools` and `call` reach one from a command")
     p.set_defaults(func=cmd_mcp)

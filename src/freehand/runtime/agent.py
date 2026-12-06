@@ -31,6 +31,7 @@ import os
 import random
 import re
 import shutil
+import shlex
 import signal
 import socket
 import ssl
@@ -712,6 +713,7 @@ class Agent:
         self.cfg: dict[str, Any] = dict(DEFAULT_CONFIG)
         self.prompt: str = ""
         self.items: list[dict[str, Any]] = []
+        self._archived_items: list[str] = []
         self.transcript_sha: str = ""
         self.saved_len: int = 0             # number of items in the transcript.json we last wrote
         self.saved_bytes: int = 0           # its size
@@ -917,7 +919,8 @@ class Agent:
         # The prompt names the transcript by its real path, wherever this session lives, and an image in the words of
         # the API whose format transcript.json is in.
         self.prompt = (raw.decode("utf-8").replace("{transcript_path}", str(self.h / "transcript.json"))
-                       .replace("{image_part}", self.provider.image_part))
+                       .replace("{image_part}", self.provider.image_part)
+                       .replace("{session_path}", shlex.quote(str(self.h))))
         if self.cfg.get("progress_updates") is True:
             self.prompt += _progress.PROMPT
 
@@ -992,7 +995,24 @@ class Agent:
         return ("the model's safety classifier declined this turn" + (f" ({category})" if category else "")
                 + "; nothing from that response was kept or run")
 
+    def archive_context(self) -> None:
+        """Append changed context items without losing earlier versions to edits or compaction."""
+        encoded = [json.dumps(item, ensure_ascii=False, separators=(",", ":")) for item in self.items]
+        keep = 0
+        while keep < min(len(encoded), len(self._archived_items)) and encoded[keep] == self._archived_items[keep]:
+            keep += 1
+        if keep == len(encoded) == len(self._archived_items):
+            return
+        record = {"turn": self.meta["turn"], "keep": keep,
+                  "items": [json.loads(item) for item in encoded[keep:]]}
+        path = self.h / "context_archive.jsonl"
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+        self._archived_items = encoded
+
     def save_transcript(self, good: bool = True) -> None:
+        self.archive_context()
         self.meta["transcript_edit_pending"] = self.edited_pending
         raw = write_json(self.h / "transcript.json", {"items": self.items})
         self.saved_bytes = len(raw)
@@ -1023,6 +1043,7 @@ class Agent:
             self.notes.append(f"[harness] transcript.json was edited but could not be loaded ({exc}); the previous transcript is used.")
             self.transcript_sha = sha(raw)
             return
+        self.archive_context()  # Save the unedited context, including this turn's unsaved tool results.
         before = self.saved_len
         old = self.items[:before]
         self.trace.edit(self.meta["turn"], when, old, items)
@@ -1807,6 +1828,7 @@ class Agent:
             if progress is not None:
                 progress.observe(reply)
             self.items.extend(new_items)
+            self.archive_context()
             if resp.get("status") == "incomplete":
                 self.notes.append(f"[harness] the model response was cut off: {json.dumps(resp.get('incomplete_details'))}")
             if reply:
@@ -1839,6 +1861,7 @@ class Agent:
                         result = f"{name}: the tool call failed ({exc.__class__.__name__}: {exc})"
                         self.journal("tool_error", tool=name, error=result[:3000])
                 self.items.append(self.provider.tool_result(call.get("call_id"), result))
+                self.archive_context()
                 self.observe("tool_end", name=name, args=args, result=result)
             self.load_transcript_if_edited(when="mid-turn")   # edited through bash during this turn: keep the edit
             self.flush_notes()                                 # so transcript.json is exactly what the next call sends

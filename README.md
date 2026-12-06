@@ -272,3 +272,19 @@ Gemini and Gemini CLI are trademarks of their owners and are named here only to 
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+### Context archive and recall
+
+Each session appends context changes to `context_archive.jsonl` in its session directory (owner-only on creation).
+Unlike `transcript.json`, earlier context remains after edits and compaction. This is sensitive session data, including
+messages and tool results as presented to the model; protect and delete it along with the session. Existing sessions
+start archiving their surviving context when resumed; history already removed cannot be reconstructed by this feature.
+A forked session copies the parent's archive, including content beyond a rewind point. Large raw tool output that was
+never presented to the model remains in the existing output logs rather than the archive.
+
+Use `freehand context-search --session /path/to/session --question 'what was decided?'` to ask a separate, tool-free
+`subq/subq-savant-1.4` retrieval agent to examine all archive chunks and cite character ranges. It uses the session's
+provider and credentials; `--model` and `--api-base` override the model and endpoint. The model must be available on
+that provider. Every chunk is sent to that provider, may contain secrets and can incur substantial cost; citations and
+answers should be checked against the archive. The built-in `context-recall` skill explains the workflow. Custom system
+prompts must mention the command themselves if they should make the agent aware of it.
