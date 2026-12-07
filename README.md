@@ -275,10 +275,11 @@ MIT. See [LICENSE](LICENSE).
 
 ### Recall earlier context
 
-`freehand context-search --session /path/to/session --question 'what was decided?'` reads the existing call trace,
+`freehand context-search --question 'what was decided?'` from a session (or pass `--session /path/to/session`) reads the existing call trace,
 including recorded context later pruned, and asks a separate, tool-free `subq/subq-savant-1.4` retrieval agent to
-answer with source references. By default it sends all distinct recorded trace items, request frames, responses, edits,
-and notes; use `--grep TEXT` for a case-insensitive literal filter when a narrow search is enough. It batches only when
+answer with source references. The retrieval model chooses whether to read broadly or use a literal filter; it falls back to the full trace when its
+filter has no matches or finds no answer. The full trace includes distinct recorded items, request frames, responses,
+edits and notes. It batches only when
 needed (default 4 million characters, adjustable with `--max-chars`); multiple batches return separate findings, not a
 combined answer. Character count is not a token count: a provider with a smaller effective limit may require a lower
 value. The session's provider and credentials are used; `--model` and `--api-base` override the model and endpoint.

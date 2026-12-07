@@ -793,9 +793,12 @@ def cmd_trace(args: argparse.Namespace) -> int:
 
 def cmd_context_search(args: argparse.Namespace) -> int:
     from freehand import recall
+    if not args.session:
+        print("Context search needs --session outside a FreeHand session.", file=sys.stderr)
+        return 1
     try:
         findings = recall.search(Path(args.session).expanduser().resolve(), args.question, args.model, args.api_base,
-                                 grep=args.grep, max_chars=args.max_chars)
+                                 max_chars=args.max_chars)
     except (OSError, ValueError, runtime.ModelError, auth.NeedLogin) as exc:
         print(f"Context search failed: {exc}", file=sys.stderr)
         return 1
@@ -1239,12 +1242,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--verify", action="store_true", help="rebuild every request and check it against its hash")
     p.add_argument("-o", "--output", help="--request: write to this file instead of stdout")
     p.set_defaults(func=cmd_trace)
-    p = sub.add_parser("context-search", help="search a session archive with a tool-free retrieval model")
-    p.add_argument("--session", required=True, help="path to the session directory")
+    p = sub.add_parser("context-search", help="search a session trace with a tool-free retrieval model")
+    p.add_argument("--session", default=os.environ.get("FREEHAND_SESSION"), help="session directory (default: current session)")
     p.add_argument("--question", required=True, help="what to recover")
     p.add_argument("--model", default="subq/subq-savant-1.4", help="retrieval model ID")
     p.add_argument("--api-base", help="override the session's provider base URL")
-    p.add_argument("--grep", help="send only trace records containing this literal text (case-insensitive)")
     p.add_argument("--max-chars", type=int, default=4000000, help="maximum trace characters per model call")
     p.set_defaults(func=cmd_context_search)
     sub.add_parser("skills", help="list the skills a session here is told about").set_defaults(func=cmd_skills)

@@ -4,6 +4,6 @@ Tools: bun and bash. Prefer bun; use scripts to combine as much multi-step work 
 
 Your editable context is stored in {transcript_path}. The framework writes it after every turn. You can edit it to remove, shorten or reorganize anything; if the file changes, your version is what gets sent next. Good context management should reduce overhead and remove irrelevant information from the context so you can stay more focused and do better work. To view an image, add it as {image_part} to {transcript_path}; you will see it on the next turn.
 
-The call trace retains earlier recorded context after pruning. To recover it, run `freehand context-search --session {session_path} --question "what you need"`; by default it sends the full recorded context to a separate model. Use `--grep TEXT` when a narrow text search is sufficient. This can expose sensitive history and incur cost.
+The call trace retains earlier recorded context after pruning. To recover it, run `freehand context-search --question "what you need"`; the separate search model decides whether to read broadly or filter. This can expose sensitive history and incur cost.
 
 After each turn the framework appends one line with the turn number, the current context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where.

@@ -30,22 +30,46 @@ def test_trace_includes_pruned_and_new_context(tmp_path):
     assert not (h / 'context_archive.jsonl').exists()
 
 
-def test_recall_full_trace_single_call_and_literal_filter(tmp_path):
-    srv = FakeResponses([[say('blue heron')], [say('blue heron')]])
+def test_recall_model_selects_broad_or_targeted_search(tmp_path):
+    srv = FakeResponses([[say('{"mode":"all"}')], [say('blue heron')],
+                         [say('{"mode":"grep","query":"blue heron"}')], [say('blue heron')]])
     try:
         h = make_session(tmp_path, srv.url + '/v1')
         trace_for(h)
         result = recall.search(h, 'what happened?')
         assert len(result) == 1 and 'blue heron' in result[0]
-        req = srv.requests[0]
-        assert req['model'] == 'subq/subq-savant-1.4' and not req.get('tools')
-        body = json.dumps(req)
+        assert all(req['model'] == 'subq/subq-savant-1.4' and not req.get('tools') for req in srv.requests)
+        body = json.dumps(srv.requests[1])
         assert 'original blue heron' in body and 'shortened context' in body and 'first answer' in body
-        assert recall.search(h, 'what?', grep='blue heron')
-        filtered = json.dumps(srv.requests[1])
+        assert recall.search(h, 'What is blue heron?')
+        filtered = json.dumps(srv.requests[3])
         assert 'original blue heron' in filtered and 'shortened context' not in filtered
-        assert recall.search(h, 'what?', grep='no-such-phrase') == []
-        assert len(srv.requests) == 2
+    finally:
+        srv.close()
+
+
+def test_grep_miss_and_irrelevant_answer_fall_back_to_all(tmp_path):
+    srv = FakeResponses([[say('{"mode":"grep","query":"missing"}')], [say('broad answer')],
+                         [say('{"mode":"grep","query":"blue heron"}')], [say('NOT_FOUND')],
+                         [say('broad answer')]])
+    try:
+        h = make_session(tmp_path, srv.url + '/v1')
+        trace_for(h)
+        assert 'broad answer' in recall.search(h, 'find missing')[0]
+        assert 'shortened context' in json.dumps(srv.requests[1])
+        assert 'broad answer' in recall.search(h, 'find blue heron')[0]
+        assert 'shortened context' in json.dumps(srv.requests[4])
+    finally:
+        srv.close()
+
+
+def test_invalid_strategy_defaults_to_all(tmp_path):
+    srv = FakeResponses([[say('not JSON')], [say('found')]])
+    try:
+        h = make_session(tmp_path, srv.url + '/v1')
+        trace_for(h)
+        assert 'found' in recall.search(h, 'question')[0]
+        assert 'original blue heron' in json.dumps(srv.requests[1])
     finally:
         srv.close()
 
@@ -58,11 +82,11 @@ def test_chunking_and_missing_trace(tmp_path):
     with pytest.raises(ValueError):
         recall.search(h, 'question', max_chars=0)
     trace_for(h)
-    srv = FakeResponses([[say('one')] for _ in range(50)])
+    srv = FakeResponses([[say('{"mode":"all"}')]] + [[say('one')] for _ in range(50)])
     try:
         (h / 'config.json').write_text(json.dumps({'api_base': srv.url + '/v1', 'model': 'fake'}))
         result = recall.search(h, 'question', max_chars=100)
         assert len(result) > 1
-        assert len(srv.requests) == len(result)
+        assert len(srv.requests) == len(result) + 1
     finally:
         srv.close()
